@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Martinez FC Soccer</title>
+<style>
+body {
+margin:0;
+background:#0b6623;
+font-family:Arial;
+color:white;
+text-align:center;
+}
+canvas {
+background:#1e8f3a;
+display:block;
+margin:auto;
+}
+.menu button {
+padding:10px 14px;
+margin:6px;
+font-size:16px;
+cursor:pointer;
+}
+.hidden { display:none; }
+#credit {
+position:fixed;
+bottom:5px;
+left:5px;
+font-size:12px;
+opacity:0.8;
+}
+</style>
+</head>
+
+<body>
+
+<!-- MAIN MENU -->
+<div id="mainMenu" class="menu">
+<h1>⚽ Martinez FC Soccer</h1>
+
+<button onclick="startCareer()">Career Mode</button>
+<button onclick="openWorldCup()">World Cup Mode</button>
+<button onclick="openTransfer()">Transfer Market 💰</button>
+<button onclick="cycleTactic()">Tactic: <span id="tacticText"></span></button>
+<button onclick="toggleFullscreen()">⛶ Fullscreen</button>
+
+<p>
+Season: <span id="season"></span><br>
+Wins: <span id="wins"></span> |
+Losses: <span id="losses"></span><br>
+Trophies: <span id="trophies"></span><br>
+League Titles: <span id="titles"></span><br>
+World Cups: <span id="worldcups"></span>
+</p>
+</div>
+
+<!-- WORLD CUP MENU -->
+<div id="worldCupMenu" class="menu hidden">
+<h2>🌍 World Cup Mode</h2>
+<div id="nationSelect"></div>
+<br>
+<button onclick="startWorldCup()">Start World Cup</button>
+<button onclick="back()">Back</button>
+</div>
+
+<canvas id="game" class="hidden"></canvas>
+<div id="credit">Made by Edward Martinez</div>
+
+<script>
+/* ================= SAVE ================= */
+let save = JSON.parse(localStorage.getItem("martinezSave")) || {
+wins:0,
+losses:0,
+trophies:0,
+leagueTitles:0,
+worldCups:0,
+season:1,
+money:1000,
+tactic:"Balanced"
+};
+function saveGame(){
+localStorage.setItem("martinezSave", JSON.stringify(save));
+}
+
+/* ================= UI ================= */
+const seasonEl = document.getElementById("season");
+const winsEl = document.getElementById("wins");
+const lossesEl = document.getElementById("losses");
+const trophiesEl = document.getElementById("trophies");
+const titlesEl = document.getElementById("titles");
+const worldcupsEl = document.getElementById("worldcups");
+const tacticText = document.getElementById("tacticText");
+
+function updateMenu(){
+seasonEl.textContent = save.season;
+winsEl.textContent = save.wins;
+lossesEl.textContent = save.losses;
+trophiesEl.textContent = save.trophies;
+titlesEl.textContent = save.leagueTitles;
+worldcupsEl.textContent = save.worldCups;
+tacticText.textContent = save.tactic;
+}
+updateMenu();
+
+/* ================= CANVAS ================= */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+function resizeCanvas(){
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight - 20;
+}
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+/* ================= LEAGUE ================= */
+const leagueTeams = [
+"Martinez FC","London City","Madrid Rojo","Paris Stars","Berlin United",
+"Roma Wolves","Ajax North","Lisbon Kings","Porto Blue","Milan Black",
+"Sevilla Gold","Athens FC","Tokyo Eleven","Rio Legends","LA Galaxy X"
+].map(n=>({name:n, pts:0}));
+
+/* ================= WORLD CUP ================= */
+const nations = [
+{name:"Mexico",flag:"🇲🇽",color:"#006847"},
+{name:"Brazil",flag:"🇧🇷",color:"#FFDF00"},
+{name:"Argentina",flag:"🇦🇷",color:"#74ACDF"},
+{name:"France",flag:"🇫🇷",color:"#0055A4"},
+{name:"Germany",flag:"🇩🇪",color:"#000000"},
+{name:"Spain",flag:"🇪🇸",color:"#AA151B"}
+];
+let selectedNation = null;
+
+/* ================= GAME STATE ================= */
+let mode = "career";
+let timer = 300;
+let score = [0,0];
+
+let player = { x:40, y:200, w:15, h:60, speed:4, color:"#ffffff" };
+let bot = { x:0, y:200, w:15, h:60, speed:3, color:"#ff3333" };
+let ball = { x:0, y:0, vx:4, vy:3 };
+
+function resetPositions(){
+player.y = canvas.height/2 - 30;
+bot.y = canvas.height/2 - 30;
+bot.x = canvas.width - 55;
+ball.x = canvas.width/2;
+ball.y = canvas.height/2;
+}
+
+/* ================= BOT DIFFICULTY ================= */
+function botDifficulty(){
+let base = 2.5 + save.season * 0.3;
+if(save.tactic === "Attacking") base += 0.3;
+if(save.tactic === "Defensive") base -= 0.2;
+return base;
+}
+
+/* ================= MODES ================= */
+function startCareer(){
+mode = "career";
+player.color = "#ffffff";
+startMatch();
+}
+
+function openWorldCup(){
+document.getElementById("mainMenu").classList.add("hidden");
+document.getElementById("worldCupMenu").classList.remove("hidden");
+}
+
+function startWorldCup(){
+if(!selectedNation){
+alert("Select a country first!");
+return;
+}
+mode = "worldcup";
+player.color = selectedNation.color;
+startMatch();
+}
+
+function startMatch(){
+document.getElementById("mainMenu").classList.add("hidden");
+document.getElementById("worldCupMenu").classList.add("hidden");
+canvas.classList.remove("hidden");
+
+timer = 300;
+score = [0,0];
+bot.speed = botDifficulty();
+resetPositions();
+gameLoop();
+}
+
+/* ================= GAME LOOP ================= */
+function gameLoop(){
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+timer--;
+if(timer <= 0){
+endMatch();
+return;
+}
+
+// Ball
+ball.x += ball.vx;
+ball.y += ball.vy;
+if(ball.y < 0 || ball.y > canvas.height) ball.vy *= -1;
+
+// Goals
+if(ball.x < 0){ score[1]++; resetPositions(); }
+if(ball.x > canvas.width){ score[0]++; resetPositions(); }
+
+// Bot AI
+if(ball.y > bot.y) bot.y += bot.speed;
+if(ball.y < bot.y) bot.y -= bot.speed;
+
+// Draw
+ctx.fillStyle = player.color;
+ctx.fillRect(player.x, player.y, player.w, player.h);
+
+ctx.fillStyle = bot.color;
+ctx.fillRect(bot.x, bot.y, bot.w, bot.h);
+
+ctx.fillStyle = "#fff";
+ctx.beginPath();
+ctx.arc(ball.x, ball.y, 8, 0, Math.PI*2);
+ctx.fill();
+
+ctx.fillText(
+`Score ${score[0]} - ${score[1]} | ${Math.floor(timer/60)}:${String(timer%60).padStart(2,"0")}`,
+canvas.width/2 - 80, 20
+);
+
+requestAnimationFrame(gameLoop);
+}
+
+/* ================= END MATCH ================= */
+function endMatch(){
+canvas.classList.add("hidden");
+document.getElementById("mainMenu").classList.remove("hidden");
+
+if(score[0] > score[1]) save.wins++;
+else save.losses++;
+
+if(mode === "worldcup" && score[0] > score[1]){
+save.worldCups++;
+save.trophies++;
+alert("🏆 WORLD CUP CHAMPIONS!");
+}
+
+const myTeam = leagueTeams[0];
+if(score[0] > score[1]) myTeam.pts += 3;
+
+if(myTeam.pts >= 80){
+save.leagueTitles++;
+save.trophies++;
+save.season++;
+leagueTeams.forEach(t => t.pts = 0);
+alert("👑 LEAGUE CHAMPION!");
+}
+
+saveGame();
+updateMenu();
+}
+
+/* ================= TRANSFER MARKET ================= */
+function openTransfer(){
+if(save.money >= 500){
+save.money -= 500;
+player.speed += 0.4;
+alert("💰 Player upgraded!");
+saveGame();
+} else {
+alert("Not enough money");
+}
+}
+
+/* ================= TACTICS ================= */
+function cycleTactic(){
+save.tactic =
+save.tactic === "Balanced" ? "Defensive" :
+save.tactic === "Defensive" ? "Attacking" :
+"Balanced";
+saveGame();
+updateMenu();
+}
+
+/* ================= FULLSCREEN ================= */
+function toggleFullscreen(){
+if(!document.fullscreenElement){
+document.documentElement.requestFullscreen();
+} else {
+document.exitFullscreen();
+}
+}
+
+/* ================= NATION SELECT UI ================= */
+const nationBox = document.getElementById("nationSelect");
+nations.forEach(n=>{
+const btn = document.createElement("button");
+btn.innerHTML = `${n.flag} ${n.name}`;
+btn.onclick = ()=>{ selectedNation = n; };
+nationBox.appendChild(btn);
+});
+
+/* ================= BACK ================= */
+function back(){
+document.getElementById("worldCupMenu").classList.add("hidden");
+document.getElementById("mainMenu").classList.remove("hidden");
+}
+
+/* ================= CONTROLS ================= */
+document.addEventListener("keydown", e=>{
+if(e.key === "w" && player.y > 0) player.y -= player.speed;
+if(e.key === "s" && player.y < canvas.height - player.h) player.y += player.speed;
+});
+</script>
+
+</body>
+</html>
